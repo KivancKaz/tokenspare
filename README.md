@@ -14,13 +14,13 @@ See which AI tasks use the most tokens and how many requests might fit on one lo
 
 ## Replay a GPU availability profile
 
-Open **LocalLens → QueueGlide replay → Try example**. Move the trim slider or change the model. The replay checks the selected calls against a range of available memory values while the main LocalLens panel uses one fixed Free VRAM value.
+Open **LocalLens → GPULook replay → Try example**. Move the trim slider or change the model. The replay checks the selected calls against a range of available memory values while the main LocalLens panel uses one fixed Free VRAM value.
 
-To use your own measurements, run this in [QueueGlide](https://github.com/KivancKaz/gpu-sentinel) 0.7.0 or later, before loading the candidate model.
+To use your own measurements, run this in [GPULook](https://github.com/KivancKaz/gpulook) 0.8.0 or later, before loading the candidate model.
 
     python -m gpu_sentinel profile --samples 60 --interval 5 --grace 30 --output availability.json
 
-Choose **Import profile** and select the new file. Only `queueglide.v1` JSON up to 128 KiB is accepted. The selected profile stays active across log imports until **Clear**, **Load demo** or page reload. The exported summary includes combined counts and flags example profiles. It omits the original histogram.
+Choose **Import profile** and select the new file. Both `gpulook.v1` and legacy `queueglide.v1` JSON up to 128 KiB is accepted. The selected profile stays active across log imports until **Clear**, **Load demo** or page reload. The exported summary includes combined counts and flags example profiles. It omits the original histogram.
 
 **How to read coverage.** Three requests and five samples produce 15 pairs. If four pairs meet the policy, memory and context limits, coverage is 4/15 (26.7%). Blocked, waiting and unknown samples remain in the denominator. Eligible free memory is rounded down in 256 MiB steps. Context misses are counted first so a pair can only fail once. Requests are compared independently without matching timestamps, modeling concurrency or predicting future availability. The result gives no guarantee about throughput, output quality or financial savings.
 

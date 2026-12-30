@@ -186,7 +186,7 @@ $("clearRates").onclick = () => {
 };
 let gpuProfile = null;
 const sampleProfile =
-  '{"schema":"queueglide.v1","samples":12,"unknown":1,"blocked":2,"warming":1,"bins":[[7168,2],[8448,4],[12288,2]]}';
+  '{"schema":"gpulook.v1","samples":12,"unknown":1,"blocked":2,"warming":1,"bins":[[7168,2],[8448,4],[12288,2]]}';
 function showReplay() {
   $("replayResult").hidden = !gpuProfile || $("save").disabled;
   $("clearGpu").hidden = !gpuProfile;
@@ -253,7 +253,7 @@ $("gpuFile").onchange = async (e) => {
   } catch {
     put(
       "gpuError",
-      "Cannot read this profile. Use QueueGlide v1 JSON up to 128 KiB. Current selection unchanged.",
+      "Cannot read this profile. Use GPULook v1 JSON up to 128 KiB. Current selection unchanged.",
     );
   }
 };

@@ -300,9 +300,9 @@ const Meter = (() => {
   function readProfile(raw) {
     const p = JSON.parse(raw.replace(/^\uFEFF/, ""));
     const count = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 3600;
-    const error = "Invalid QueueGlide profile";
+    const error = "Invalid GPULook profile";
     check(
-      p?.schema === "queueglide.v1" &&
+      ["gpulook.v1", "queueglide.v1"].includes(p?.schema) &&
         Object.keys(p).length === 6 &&
         [p.samples, p.unknown, p.blocked, p.warming].every(count) &&
         p.samples > 0 &&
