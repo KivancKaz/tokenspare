@@ -14,7 +14,9 @@ See which AI tasks use the most tokens and how many requests might fit on one lo
 
 ## Simulate shorter inputs
 
-Move the slider to reduce uncached input by 0–60% per request. TokenSpare rounds down the removed tokens for each call, holds output and cache reads fixed and recalculates how many additional calls could fit. Dollar changes use only priced calls. This scenario leaves your logs and prompts unchanged. Quality and actual output length may change if you edit a real prompt.
+Move the slider to reduce uncached input by 0–60% per request. TokenSpare rounds down the removed tokens for each call, holds output, cache reads and cache writes fixed and recalculates how many additional calls could fit. Dollar changes use only priced calls. This scenario leaves your logs and prompts unchanged. Quality and actual output length may change if you edit a real prompt.
+
+LocalLens compares the largest original request with the largest simulated request on a shared scale. The peak can move to a different request as you adjust the slider. Memory overflows and model context limits are flagged separately. Set the slider to zero to reproduce the baseline.
 
 ## Import a coding session
 
@@ -25,7 +27,16 @@ Select **Import JSONL** and choose one local session file up to 10 MiB. Each imp
 | Claude Code | `~/.claude/projects/` | Assistant usage records keyed by message ID with request ID as fallback. The last snapshot wins. Input includes ordinary tokens, cache writes and cache reads. |
 | Codex CLI | `~/.codex/sessions/` | Token count events with last_token_usage. Repeated consecutive cumulative totals are counted once. Reasoning tokens are already included in output. |
 
-Native sessions show **Unpriced**. Use normalized rows with your own rates for estimates. Native logs group by tool and model. The parser ignores transcript content, skips events without supported usage and cannot reconstruct missing calls. Codex events without cumulative counters may repeat. These adapters are experimental and tested on synthetic fixtures. They do not track website subscriptions.
+Native sessions start as **Unpriced**. Use the rate editor for known models. Native logs group by tool and model. The parser ignores transcript content, skips events without supported usage and cannot reconstruct missing calls. Codex events without cumulative counters may repeat. These adapters are experimental and tested on synthetic fixtures. They do not track website subscriptions.
+
+## Estimate API costs
+
+Open **Estimate unpriced calls** after importing a file. Choose the exact provider and model, then enter USD per million tokens for standard input, cache reads, output and cache writes. For Claude logs with a duration breakdown, price 5-minute and 1-hour writes independently. Use the unknown-duration field only for the remaining writes. Editing a prompt prefix may invalidate cache hits and increase actual cost.
+
+- Blank means unknown. Enter zero only for a free category. A call counts toward the subtotal only when every category it uses has a rate.
+- Rates apply to unpriced rows for the chosen model within this import. The editor preserves explicit row prices. Unknown models remain unpriced.
+- The export records the overrides. Clear one model with **Clear model rates**. Loading another file resets all overrides.
+- This is an API-equivalent estimate. Subscriptions, tiered rates and tool fees need separate accounting.
 
 ## Use your own logs
 
@@ -35,8 +46,8 @@ Supply one completed request per line. The dashboard accepts normalized JSONL up
 {"provider":"Example","model":"A","task":"Review","id":"req-1","input":8000,"cached":2000,"output":500,"rates":[3,0.3,15]}
 ~~~
 
-- Input **includes** cached tokens. Cached defaults to zero. Output is the generated token count.
-- Rates are illustrative USD per million tokens in the order **uncached input, cached input, output**. Supply prices applicable at request time. Omit rates for unknown prices. Totals cover priced rows only. Cache writes, tiering, tool fees and subscriptions require separate accounting.
+- Input **includes** cache reads (`cached`) and writes (`written`). Both default to zero. Output is the generated token count.
+- Rates are illustrative USD per million tokens in the order **standard input, cache read, output**. Append a fourth rate for cache writes when `written` is positive. Supply prices applicable at request time. Omit rates for unknown prices. Totals cover priced rows only.
 - Matching provider and request ID pairs are counted once. Conflicting duplicates reject the entire file. Use a distinct provider namespace per account if IDs overlap.
 - Exported summaries include task, provider and model labels. Use short aliases and check the export before sharing. Do not import secrets. Closing the tab discards the dashboard state.
 
@@ -64,6 +75,6 @@ A request fits when input plus output stays within capacity. The default 512 MiB
 
 ## Contribute
 
-Run `node --test test.js` with Node 20+ to test the accounting engine. Useful first contributions include a cache-write price category, a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
+Run `node --test test.js` with Node 20+ to test the accounting engine. Useful first contributions include a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
 
 [MIT license](LICENSE)

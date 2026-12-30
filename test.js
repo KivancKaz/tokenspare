@@ -122,3 +122,67 @@ test("scenario preserves cached input and output", () => {
 });
 test("unpriced simulation stays unpriced", () =>
   assert.equal(require("./meter").scenario([rows[2]], 100, 10).usd, null));
+const { rateKey, priceRows, scenario } = require("./meter");
+const native = session(claudeEvent(2)).rows;
+const price = (rates) =>
+  priceRows(native, new Map([[rateKey(native[0]), rates]]));
+test("Claude cache writes use a distinct price", () => {
+  const priced = price([2, 1, 5, 3]);
+  assert.equal(priced[0].usd, 41 / 1e6);
+  assert.equal(scenario(priced, 0, 100).removed, 3);
+  assert.equal(scenario(priced, 0, 100).usd, 6 / 1e6);
+  assert.equal(native[0].usd, null);
+});
+test("missing write rate preserves unknown cost", () =>
+  assert.equal(price([2, 1, 5])[0].usd, null));
+test("zero rates are valid", () => assert.equal(price([0, 0, 0, 0])[0].usd, 0));
+test("explicit prices take precedence", () =>
+  assert.equal(
+    priceRows(rows, new Map([[rateKey(rows[0]), [0, 0, 0, 0]]]))[0].usd,
+    rows[0].usd,
+  ));
+test("unrelated models are not repriced", () =>
+  assert.equal(
+    priceRows(native, new Map([["other", [1, 2, 3, 4]]]))[0].usd,
+    null,
+  ));
+test("invalid cache breakdown is rejected", () =>
+  assert.throws(() => parse(first.replace("{", '{"written":20000,'))));
+test("duration prices do not double count total writes", () => {
+  const e = claudeEvent(2);
+  e.message.usage.cache_creation = {
+    ephemeral_5m_input_tokens: 2,
+    ephemeral_1h_input_tokens: 3,
+  };
+  const a = session(e).rows;
+  const priced = priceRows(
+    a,
+    new Map([[rateKey(a[0]), [2, 1, 5, null, 3, 6]]]),
+  );
+  assert.equal(priced[0].usd, 50 / 1e6);
+  assert.equal(analyze(a, model).usd, null);
+  assert.equal(analyze(a, model).groups[0].usd, null);
+});
+test("peak can move after trim and return to baseline", () => {
+  const a = [
+    {
+      input: 100,
+      cached: 0,
+      written: 0,
+      output: 10,
+      tokens: 110,
+      inputRate: null,
+    },
+    {
+      input: 90,
+      cached: 90,
+      written: 0,
+      output: 5,
+      tokens: 95,
+      inputRate: null,
+    },
+  ];
+  assert.equal(scenario(a, 100, 60).trimmedPeak, 95);
+  assert.equal(scenario(a, 100, 0).trimmedPeak, 110);
+  assert.equal(scenario(a.slice(0, 1), 0, 100).trimmedPeak, 10);
+});

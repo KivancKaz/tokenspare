@@ -21,6 +21,9 @@ const Meter = (() => {
           input,
           output,
           cached = 0,
+          written = 0,
+          write5m = 0,
+          write1h = 0,
           rates = null,
         } = JSON.parse(line);
         check(
@@ -30,24 +33,26 @@ const Meter = (() => {
           "Expected provider, model, id and task",
         );
         check(
-          [input, output, cached].every(
+          [input, output, cached, written, write5m, write1h].every(
             (x) => Number.isSafeInteger(x) && x >= 0 && x <= 1e9,
           ) &&
-            cached <= input &&
+            write5m + write1h <= written &&
+            cached + written <= input &&
             input + output > 0,
           "Invalid token counts",
         );
         check(
           rates === null ||
             (Array.isArray(rates) &&
-              rates.length === 3 &&
+              (rates.length === 4 || (!written && rates.length === 3)) &&
               rates.every((x) => Number.isFinite(x) && x >= 0 && x <= 1e6)),
-          "Expected three USD rates",
+          "Expected input, read, output and (for cache writes) write rates",
         );
         const usd =
           rates === null
             ? null
-            : ((input - cached) * rates[0] +
+            : ((input - cached - written) * rates[0] +
+                written * (rates[3] ?? 0) +
                 cached * rates[1] +
                 output * rates[2]) /
               1e6;
@@ -58,6 +63,9 @@ const Meter = (() => {
           input,
           output,
           cached,
+          written,
+          write5m,
+          write1h,
           rates,
         ]);
         if (seen.has(key)) {
@@ -73,6 +81,9 @@ const Meter = (() => {
           input,
           output,
           cached,
+          written,
+          write5m,
+          write1h,
           usd,
           inputRate: rates?.[0] ?? null,
           tokens: input + output,
@@ -114,6 +125,7 @@ const Meter = (() => {
     let peak = 0,
       tokens = 0,
       cached = 0,
+      written = 0,
       priced = 0,
       usd = 0,
       fit = 0,
@@ -137,6 +149,7 @@ const Meter = (() => {
       g.tokens += r.tokens;
       tokens += r.tokens;
       cached += r.cached;
+      written += r.written;
       peak = Math.max(peak, r.tokens);
       if (r.usd !== null) {
         priced++;
@@ -158,14 +171,17 @@ const Meter = (() => {
       peak,
       tokens,
       cached,
+      written,
       priced,
-      usd,
+      usd: priced ? usd : null,
       fit,
-      fitUSD,
+      fitUSD: fitPriced ? fitUSD : null,
       fitPriced,
       capacity,
       peakMiB: fixed + (peak * kv) / 1024,
-      groups: [...groups.values()].sort((a, b) => b.tokens - a.tokens),
+      groups: [...groups.values()]
+        .map((g) => ({ ...g, usd: g.priced ? g.usd : null }))
+        .sort((a, b) => b.tokens - a.tokens),
     };
   }
   function scenario(rows, capacity, percent) {
@@ -173,22 +189,53 @@ const Meter = (() => {
       Number.isInteger(percent) && percent >= 0 && percent <= 100,
       "Invalid percentage",
     );
-    let removed = 0,
+    let trimmedPeak = 0,
+      removed = 0,
       extra = 0,
       usd = 0;
     for (const r of rows) {
-      const trim = Math.floor(((r.input - r.cached) * percent) / 100);
+      const trim = Math.floor(
+        ((r.input - r.cached - r.written) * percent) / 100,
+      );
+      trimmedPeak = Math.max(trimmedPeak, r.tokens - trim);
       removed += trim;
       if (r.tokens > capacity && r.tokens - trim <= capacity) extra++;
       if (r.inputRate !== null) usd += (trim * r.inputRate) / 1e6;
     }
     return {
       percent,
+      trimmedPeak,
       removed,
       extra,
       usd: rows.some((r) => r.inputRate !== null) ? usd : null,
     };
   }
-  return { parse, analyze, scenario };
+  function rateKey(r) {
+    return JSON.stringify([r.provider, r.model]);
+  }
+  // Never replace explicit event prices. A missing required rate keeps the call unpriced.
+  function priceRows(rows, prices) {
+    return rows.map((r) => {
+      const rates = prices.get(rateKey(r));
+      if (r.usd !== null || !rates || r.model === "Unknown") return r;
+      const quantities = [
+        r.input - r.cached - r.written,
+        r.cached,
+        r.output,
+        r.written - r.write5m - r.write1h,
+        r.write5m,
+        r.write1h,
+      ];
+      let usd = 0;
+      for (const [i, n] of quantities.entries()) {
+        if (!n) continue;
+        const rate = rates[i];
+        if (!Number.isFinite(rate) || rate < 0 || rate > 1e6) return r;
+        usd += n * rate;
+      }
+      return { ...r, usd: usd / 1e6, inputRate: rates[0] ?? 0 };
+    });
+  }
+  return { parse, analyze, scenario, rateKey, priceRows };
 })();
 if (typeof module !== "undefined") module.exports = Meter;

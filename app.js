@@ -18,15 +18,97 @@ const fields = {
   scratch: ["Scratch · MiB", 1024],
   margin: ["Reserve · MiB", 512],
 };
-let state, summary;
+let state, summary, pricedRows;
+const prices = new Map();
+const rateInputs = [
+  "Standard input",
+  "Cache read",
+  "Output",
+  "Write · duration unknown",
+  "Write · 5 min",
+  "Write · 1 hour",
+].map((name, i) => {
+  const label = document.createElement("label"),
+    input = document.createElement("input");
+  label.textContent = name;
+  input.type = "number";
+  input.min = 0;
+  input.max = 1000000;
+  input.step = "any";
+  input.placeholder = "Unknown";
+  input.id = "rate" + i;
+  input.oninput = () => {
+    prices.set(
+      $("rateModel").value,
+      rateInputs.map((el) =>
+        el.validity.valid && el.value !== "" ? el.valueAsNumber : null,
+      ),
+    );
+    render();
+  };
+  label.append(input);
+  $("rates").append(label);
+  return input;
+});
+function showRates() {
+  const current = prices.get($("rateModel").value) || [];
+  rateInputs.forEach((el, i) => (el.value = current[i] ?? ""));
+}
+function resetRates() {
+  prices.clear();
+  const models = new Map();
+  for (const r of state.rows)
+    if (r.usd === null && r.model !== "Unknown")
+      models.set(Meter.rateKey(r), r.provider + " / " + r.model);
+  $("rateModel").replaceChildren(
+    ...Array.from(models, ([key, name]) => new Option(name, key)),
+  );
+  $("pricing").hidden = !models.size;
+  $("pricing").open = false;
+  showRates();
+}
+$("rateModel").onchange = () => {
+  showRates();
+  render();
+};
+$("clearRates").onclick = () => {
+  prices.delete($("rateModel").value);
+  showRates();
+  render();
+};
 function simulate() {
   const percent = Number($("trim").value);
   put("pct", percent + "%");
   if ($("save").disabled) {
+    $("comparison").hidden = true;
     put("impact", "—");
     return;
   }
-  const s = Meter.scenario(state.rows, summary.capacity, percent);
+  const s = Meter.scenario(pricedRows, summary.capacity, percent);
+  const { weights, kv, scratch, margin, context, free } = summary.settings;
+  s.peakMiB = weights + scratch + margin + (s.trimmedPeak * kv) / 1024;
+  s.headroomMiB = free - s.peakMiB;
+  s.contextExceeded = s.trimmedPeak > context;
+  $("comparison").hidden = false;
+  put("budget", "Peak memory · " + num(free) + " MiB available");
+  for (const [id, memory, tokens] of [
+    ["before", summary.peakMiB, summary.peak],
+    ["after", s.peakMiB, s.trimmedPeak],
+  ]) {
+    const bar = $(id);
+    bar.max = Math.max(1, free, summary.peakMiB);
+    bar.value = memory;
+    bar.style.accentColor = memory > free ? "#b63b2d" : "#4e42bb";
+    put(
+      id + "Text",
+      num(Math.ceil(memory)) +
+        " MiB · " +
+        (memory > free
+          ? num(Math.ceil(memory - free)) + " over"
+          : num(Math.floor(free - memory)) + " free") +
+        (tokens > context ? " · context exceeded" : ""),
+    );
+  }
   summary.scenario = s;
   put(
     "impact",
@@ -74,7 +156,8 @@ function render() {
   );
   let r;
   try {
-    r = Meter.analyze(state.rows, settings);
+    pricedRows = Meter.priceRows(state.rows, prices);
+    r = Meter.analyze(pricedRows, settings);
   } catch (e) {
     put("error", e.message);
     $("save").disabled = true;
@@ -91,9 +174,26 @@ function render() {
     demo: state.demo,
     duplicates: state.duplicates,
     settings,
+    overrides: Array.from(prices, ([key, rates]) => ({
+      modelKey: JSON.parse(key),
+      usdPerMillion: rates,
+    })),
     ...r,
   };
   simulate();
+  const eligible = pricedRows.filter(
+    (row, i) =>
+      state.rows[i].usd === null && Meter.rateKey(row) === $("rateModel").value,
+  );
+  put(
+    "coverage",
+    rateInputs.some((el) => !el.validity.valid)
+      ? "Invalid rate. Use 0 to 1,000,000."
+      : eligible.filter((row) => row.usd !== null).length +
+          " of " +
+          eligible.length +
+          " previously unpriced calls covered for this model.",
+  );
   put("mode", state.demo ? "Demo data" : state.source || "Imported data");
   put(
     "meta",
@@ -108,7 +208,7 @@ function render() {
       " tokens in the largest request",
   );
   put("tokens", num(r.tokens));
-  put("cached", num(r.cached) + " cached input tokens");
+  put("cached", num(r.cached) + " cache reads · " + num(r.written) + " writes");
   put("usd", cash(r.usd, r.priced));
   put("priced", r.priced + " of " + r.calls + " calls priced");
   put("fit", r.fit + " / " + r.calls);
@@ -170,6 +270,7 @@ function demo() {
     }),
   );
   state = { ...Meter.parse(lines.join("\n")), demo: true };
+  resetRates();
   render();
 }
 $("open").onclick = () => $("file").click();
@@ -182,6 +283,7 @@ $("file").onchange = async (e) => {
     const parsed = readSession(await f.text(), Meter);
     if (!$("save").disabled) {
       state = { ...parsed, demo: false };
+      resetRates();
       render();
     } else throw Error("Fix the model settings before importing.");
   } catch (err) {

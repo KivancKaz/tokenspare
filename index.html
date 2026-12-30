@@ -195,6 +195,41 @@
           font-size: 25px;
         }
       }
+      details {
+        background: white;
+        border: 1px solid #d5dbea;
+        padding: 16px 20px;
+        margin: 0 0 16px;
+        border-radius: 14px;
+      }
+      summary {
+        cursor: pointer;
+        color: #5034b8;
+        font-weight: 600;
+      }
+      label {
+        min-width: 0;
+      }
+      #rates input {
+        width: 100%;
+      }
+      #rateModel {
+        width: 100%;
+        text-overflow: ellipsis;
+      }
+      #budget {
+        font-size: 14px;
+        margin: 16px 0 10px;
+      }
+      #comparison {
+        margin-bottom: 16px;
+      }
+      #comparison label {
+        font-weight: 600;
+      }
+      #comparison progress {
+        margin: 4px 0 10px;
+      }
     </style>
   </head>
   <body>
@@ -230,6 +265,18 @@
         ><small id="cost"></small>
       </article>
     </div>
+    <details id="pricing" hidden>
+      <summary>Estimate unpriced calls · Enter model rates</summary>
+      <p>
+        USD per million tokens. Enter rates for each category used. Blank means
+        unknown. Explicit row prices stay unchanged. Importing a file clears
+        these overrides.
+      </p>
+      <label>Provider and model<select id="rateModel"></select></label>
+      <div class="inputs" id="rates"></div>
+      <p id="coverage" role="status"></p>
+      <button id="clearRates">Clear model rates</button>
+    </details>
     <main>
       <section>
         <div
@@ -252,7 +299,10 @@
               style="accent-color: #573bca; padding: 0"
           /></label>
           <div id="impact" aria-live="polite"></div>
-          <small>Simulation only · Cached tokens and output stay fixed.</small>
+          <small
+            >Simulation only · Cache reads, writes and output stay fixed.
+            Editing a cached prefix can increase actual costs.</small
+          >
         </div>
         <h2>Workloads</h2>
         <p>
@@ -278,8 +328,19 @@
         <div class="inputs" id="inputs"></div>
         <output aria-live="polite"
           ><small>Estimated context capacity</small><b id="capacity"></b>
-          <div id="peak"></div
+          <div id="peak" hidden></div
         ></output>
+        <div id="comparison">
+          <h3 id="budget"></h3>
+          <label
+            >Original · <span id="beforeText"></span
+            ><progress id="before"></progress
+          ></label>
+          <label
+            >Simulated · <span id="afterText"></span
+            ><progress id="after"></progress
+          ></label>
+        </div>
         <small
           >Includes weights, KV cache, scratch space and a reserve. Tokenizers
           vary. Memory fit alone cannot predict quality, speed or
@@ -289,8 +350,8 @@
     </main>
     <footer>
       <small
-        >Offline · No API keys · Estimates use the rates in each row.
-        Subscription fees and electricity are excluded.</small
+        >Offline · No API keys · Estimates use supplied rates. Subscription fees
+        and electricity are excluded.</small
       >
     </footer>
     <script src="meter.js"></script>

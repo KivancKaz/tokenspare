@@ -84,10 +84,10 @@ function readSession(text, meter) {
         continue;
       }
       const cached = count(u.cache_read_input_tokens ?? 0);
-      const input =
-        count(u.input_tokens) +
-        cached +
-        count(u.cache_creation_input_tokens ?? 0);
+      const write5m = count(u.cache_creation?.ephemeral_5m_input_tokens ?? 0);
+      const write1h = count(u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
+      const written = count(u.cache_creation_input_tokens ?? write5m + write1h);
+      const input = count(u.input_tokens) + cached + written;
       const output = count(u.output_tokens);
       if (!input && !output) {
         skipped++;
@@ -98,6 +98,9 @@ function readSession(text, meter) {
         provider: "Anthropic",
         task: "Claude Code",
         model: m.model || "Unknown",
+        written,
+        write5m,
+        write1h,
         input,
         output,
         cached,
