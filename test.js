@@ -255,3 +255,61 @@ test("different rates conflict even when cached usage is zero", () => {
     /Conflicting/,
   );
 });
+const profileText =
+  '{"schema":"queueglide.v1","samples":6,"unknown":1,"blocked":1,"warming":1,"bins":[[256,1],[512,2]]}';
+const replaySettings = {
+  weights: 128,
+  kv: 1024,
+  scratch: 0,
+  margin: 0,
+  context: 350,
+};
+test("pair replay partitions exclusions and respects context, cache and exact fit", () => {
+  const p = meter.readProfile(profileText);
+  const calls = [128, 200, 400].map((tokens) => ({
+    tokens,
+    input: tokens,
+    output: 0,
+    cached: tokens === 400 ? 400 : 0,
+    written: 0,
+  }));
+  const r = meter.replay(calls, p, replaySettings, 0);
+  assert.deepEqual(r, {
+    samples: 6,
+    eligible: 3,
+    unknown: 1,
+    blocked: 1,
+    warming: 1,
+    pairs: 18,
+    fits: 5,
+    contextMisses: 3,
+    memoryMisses: 1,
+  });
+  assert.equal(meter.replay(calls, p, replaySettings, 50).fits, 6);
+});
+test("profile rejects unknown fields, malformed totals and unsorted bins", () => {
+  for (const bad of [
+    { name: "private" },
+    { blocked: 0 },
+    { unknown: -1 },
+    {
+      bins: [
+        [256, 2],
+        [256, 1],
+      ],
+    },
+    { bins: [[257, 3]] },
+    { schema: "other" },
+    { samples: 3601 },
+  ]) {
+    assert.throws(() =>
+      meter.readProfile(JSON.stringify({ ...JSON.parse(profileText), ...bad })),
+    );
+  }
+});
+test("fully unknown profiles stay unavailable", () => {
+  const p = meter.readProfile(
+    '{"schema":"queueglide.v1","samples":1,"unknown":1,"blocked":0,"warming":0,"bins":[]}',
+  );
+  assert.equal(meter.replay(rows, p, replaySettings, 0).fits, 0);
+});

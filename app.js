@@ -184,7 +184,81 @@ $("clearRates").onclick = () => {
   showRates();
   render();
 };
+let gpuProfile = null;
+const sampleProfile =
+  '{"schema":"queueglide.v1","samples":12,"unknown":1,"blocked":2,"warming":1,"bins":[[7168,2],[8448,4],[12288,2]]}';
+function showReplay() {
+  $("replayResult").hidden = !gpuProfile || $("save").disabled;
+  $("clearGpu").hidden = !gpuProfile;
+  if (!gpuProfile || $("save").disabled) return;
+  const calc = (p) =>
+    Meter.replay(pricedRows, gpuProfile.data, summary.settings, p);
+  const base = calc(0),
+    trimmed = calc(Number($("trim").value));
+  summary.replay = {
+    example: gpuProfile.example,
+    original: base,
+    simulated: trimmed,
+  };
+  const pct = (n) => ((100 * n) / base.pairs).toFixed(1) + "%";
+  put("pairRate", pct(base.fits) + " → " + pct(trimmed.fits));
+  put(
+    "pairStats",
+    (gpuProfile.example ? "Example profile" : "Imported profile") +
+      " · " +
+      num(base.fits) +
+      " of " +
+      num(base.pairs) +
+      " request/sample pairs fit before trimming. " +
+      num(trimmed.fits - base.fits) +
+      " more fit after trimming.",
+  );
+  put(
+    "sampleStats",
+    base.eligible +
+      " eligible · " +
+      base.blocked +
+      " blocked · " +
+      base.warming +
+      " waiting · " +
+      base.unknown +
+      " unknown",
+  );
+  put(
+    "missStats",
+    base.eligible
+      ? num(base.contextMisses) +
+          " pairs exceeded context and " +
+          num(base.memoryMisses) +
+          " more exceeded memory among eligible samples."
+      : "No eligible samples. Check policy and sensor availability.",
+  );
+  $("pairBar").value = base.fits / base.pairs;
+}
+function setGpu(data, example = false) {
+  gpuProfile = data ? { data, example } : null;
+  put("gpuError", "");
+  render();
+}
+$("sampleGpu").onclick = () => setGpu(Meter.readProfile(sampleProfile), true);
+$("clearGpu").onclick = () => setGpu(null);
+$("openGpu").onclick = () => $("gpuFile").click();
+$("gpuFile").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 131072) throw Error();
+    setGpu(Meter.readProfile(await file.text()));
+  } catch {
+    put(
+      "gpuError",
+      "Cannot read this profile. Use QueueGlide v1 JSON up to 128 KiB. Current selection unchanged.",
+    );
+  }
+};
 function simulate() {
+  showReplay();
   const percent = Number($("trim").value);
   put("pct", percent + "%");
   if ($("save").disabled) {
@@ -418,6 +492,8 @@ $("file").onchange = async (e) => {
   }
 };
 $("reset").onclick = () => {
+  gpuProfile = null;
+  put("gpuError", "");
   for (const [id, [, v]] of Object.entries(fields)) $(id).value = v;
   $("trim").value = 20;
   $("profile").selectedIndex = 1;

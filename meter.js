@@ -297,6 +297,80 @@ const Meter = (() => {
       return { ...r, usd: usd / 1e6, inputRate: rates[0] ?? 0 };
     });
   }
-  return { daily, parse, analyze, scenario, rateKey, priceRows };
+  function readProfile(raw) {
+    const p = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    const count = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 3600;
+    const error = "Invalid QueueGlide profile";
+    check(
+      p?.schema === "queueglide.v1" &&
+        Object.keys(p).length === 6 &&
+        [p.samples, p.unknown, p.blocked, p.warming].every(count) &&
+        p.samples > 0 &&
+        Array.isArray(p.bins) &&
+        p.bins.length <= p.samples,
+      error,
+    );
+    let total = p.unknown + p.blocked + p.warming,
+      last = -1;
+    for (const b of p.bins) {
+      check(
+        Array.isArray(b) &&
+          b.length === 2 &&
+          Number.isSafeInteger(b[0]) &&
+          b[0] > last &&
+          b[0] <= 1e7 &&
+          b[0] % 256 === 0 &&
+          count(b[1]) &&
+          b[1] > 0,
+        error,
+      );
+      last = b[0];
+      total += b[1];
+    }
+    check(total === p.samples, error);
+    return p;
+  }
+  // Each selected request is paired with every sample, with no time alignment.
+  function replay(rows, p, { weights, kv, scratch, margin, context }, percent) {
+    const fixed = weights + scratch + margin;
+    const calls = rows
+      .map(
+        (r) =>
+          r.tokens -
+          Math.floor(((r.input - r.cached - r.written) * percent) / 100),
+      )
+      .sort((a, b) => a - b);
+    let fits = 0,
+      eligible = 0,
+      i = 0;
+    for (const [free, count] of p.bins) {
+      const limit = Math.min(context, Math.floor(((free - fixed) * 1024) / kv));
+      while (i < calls.length && calls[i] <= limit) i++;
+      fits += i * count;
+      eligible += count;
+    }
+    const over = calls.filter((t) => t > context).length;
+    return {
+      samples: p.samples,
+      blocked: p.blocked,
+      warming: p.warming,
+      unknown: p.unknown,
+      eligible,
+      pairs: calls.length * p.samples,
+      fits,
+      contextMisses: over * eligible,
+      memoryMisses: (calls.length - over) * eligible - fits,
+    };
+  }
+  return {
+    replay,
+    readProfile,
+    daily,
+    parse,
+    analyze,
+    scenario,
+    rateKey,
+    priceRows,
+  };
 })();
 if (typeof module !== "undefined") module.exports = Meter;

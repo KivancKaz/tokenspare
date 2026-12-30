@@ -297,6 +297,28 @@
       #dayInfo {
         display: block;
       }
+      #replay {
+        margin-top: 18px;
+        border-top: 1px solid #dedfec;
+        padding-top: 10px;
+      }
+      #replay button {
+        font-size: 13px;
+        padding: 7px 10px;
+      }
+      #replayResult {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 12px;
+        background: #f2f0ff;
+      }
+      #replayResult small {
+        display: block;
+        margin: 6px 0;
+      }
+      #gpuError {
+        color: #992610;
+      }
     </style>
   </head>
   <body>
@@ -443,6 +465,35 @@
           vary. Memory fit alone cannot predict quality, speed or
           savings.</small
         >
+        <div id="replay">
+          <h3>QueueGlide replay</h3>
+          <p>
+            Compare every selected call with every GPU sample. Blocked, waiting
+            and unknown samples count as unavailable. This is a scenario, not a
+            forecast.
+          </p>
+          <div class="row">
+            <button id="openGpu">Import profile</button
+            ><button id="sampleGpu">Try example</button
+            ><button id="clearGpu" hidden>Clear</button>
+          </div>
+          <input id="gpuFile" type="file" accept=".json" hidden />
+          <small id="gpuError" role="alert"></small>
+          <div id="replayResult" hidden aria-live="polite">
+            <small>Pair coverage · original → trimmed</small>
+            <b id="pairRate"></b>
+            <progress
+              id="pairBar"
+              aria-label="Original pair coverage"
+              max="1"
+            ></progress>
+            <small id="pairStats"></small><small id="sampleStats"></small
+            ><small id="missStats"></small>
+            <small
+              >Profile samples replace Free VRAM for this panel only.</small
+            >
+          </div>
+        </div>
       </section>
     </main>
     <footer>
