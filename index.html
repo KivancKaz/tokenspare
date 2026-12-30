@@ -230,6 +230,73 @@
       #comparison progress {
         margin: 4px 0 10px;
       }
+      #history {
+        margin: 16px 0;
+        padding: 16px 20px;
+      }
+      #history h2 {
+        margin: 0;
+      }
+      #legend b {
+        display: inline;
+        font-size: 14px;
+        margin: 0;
+      }
+      #history .row {
+        max-width: 100%;
+        min-width: 0;
+      }
+      #history select,
+      #allDays {
+        max-width: 100%;
+        width: auto;
+        padding: 6px 10px;
+        margin: 0;
+        font-size: 13px;
+      }
+      #days {
+        display: flex;
+        gap: 6px;
+        overflow: auto;
+        padding: 6px 2px;
+        margin: 6px 0;
+      }
+      #days button {
+        flex: 1 0 86px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 5px;
+        background: #f7f7fc;
+        border-color: transparent;
+        font-size: 12px;
+      }
+      #days button:hover,
+      #days button[aria-pressed="true"] {
+        border-color: #6847db;
+        background: #f1eaff;
+      }
+      #days i {
+        display: block;
+        border-radius: 4px 4px 0 0;
+        width: 70%;
+        background: #6852d7;
+      }
+      #days i.partial {
+        background: repeating-linear-gradient(
+          45deg,
+          #855411 0 4px,
+          #e8b964 4px 8px
+        );
+      }
+      #days span {
+        font-weight: 650;
+      }
+      #dayInfo {
+        display: block;
+      }
     </style>
   </head>
   <body>
@@ -241,14 +308,44 @@
         <button id="reset">Load demo</button
         ><button id="save">Export summary</button
         ><button id="open" class="primary">Import JSONL ↑</button
-        ><input type="file" id="file" hidden accept=".jsonl,.ndjson,.txt" />
+        ><input
+          type="file"
+          id="file"
+          multiple
+          hidden
+          accept=".jsonl,.ndjson,.txt"
+        />
       </div>
     </header>
     <h1>Which requests could run locally?</h1>
     <p>
-      Import a Claude Code session, Codex CLI session or normalized JSONL file.
+      Import one or more Claude Code, Codex CLI or normalized JSONL files.
       Processing stays in this tab.
     </p>
+    <section id="history">
+      <div class="row">
+        <h2>Daily usage</h2>
+        <div class="row">
+          <select id="provider" aria-label="Provider"></select
+          ><select id="metric" aria-label="Chart metric">
+            <option value="tokens">Tokens</option>
+            <option value="usd">API cost</option>
+            <option value="calls">Calls</option>
+          </select>
+          <select id="zone" aria-label="Reporting time zone">
+            <option>UTC</option>
+          </select>
+          <button id="allDays">All days</button>
+        </div>
+      </div>
+      <div id="days"></div>
+      <small id="legend"
+        ><b style="color: #6852d7">■</b> Standard input &nbsp;
+        <b style="color: #008879">■</b> Output &nbsp;
+        <b style="color: #ba7611">■</b> Cache reads + writes</small
+      >
+      <small id="dayInfo" aria-live="polite"></small>
+    </section>
     <small id="meta"></small>
     <div role="alert" id="error"></div>
     <div class="stats">

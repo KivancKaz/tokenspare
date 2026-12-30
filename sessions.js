@@ -1,6 +1,6 @@
 "use strict";
 // One file per session. Extract counters only and leave transcripts out of reports.
-function readSession(text, meter) {
+function readSession(text, meter, keys) {
   const events = text
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
@@ -21,13 +21,17 @@ function readSession(text, meter) {
   const claude = (e) => e.type === "assistant" && e.message?.usage;
   const hasCode = events.some(codex),
     hasClaude = events.some(claude);
-  if (!hasCode && !hasClaude) return meter.parse(text);
+  if (!hasCode && !hasClaude) return meter.parse(text, keys);
   if (
     (hasCode && hasClaude) ||
     events.some((e) => e.provider && e.task && e.input !== undefined)
   )
-    throw Error("Import one session format at a time");
+    throw Error("Use one session format per file");
   const rows = new Map();
+  const sessionId = events.find((e) => e.type === "session_meta")?.payload?.id;
+  if (keys && hasCode && (typeof sessionId !== "string" || !sessionId.trim()))
+    throw Error("Multi-file Codex imports require session_meta.id");
+
   let model = "Unknown",
     duplicates = 0,
     skipped = 0,
@@ -66,7 +70,11 @@ function readSession(text, meter) {
         skipped++;
         continue;
       }
+      if (keys && key === null)
+        throw Error("Multi-file Codex imports require cumulative totals");
+      keys?.push(JSON.stringify(["codex", sessionId, key]));
       rows.set(rows.size, {
+        timestamp: e.timestamp,
         provider: "OpenAI",
         model,
         task: "Codex CLI",
@@ -95,6 +103,7 @@ function readSession(text, meter) {
       }
       if (rows.has(id)) duplicates++;
       rows.set(id, {
+        timestamp: e.timestamp,
         provider: "Anthropic",
         task: "Claude Code",
         model: m.model || "Unknown",
@@ -108,6 +117,8 @@ function readSession(text, meter) {
     }
   }
   if (!rows.size) throw Error("No supported request counters in session");
+  if (hasClaude && keys)
+    for (const id of rows.keys()) keys.push(JSON.stringify(["claude", id]));
   const normalized = Array.from(rows.values(), (row, i) =>
     JSON.stringify({ ...row, id: String(i) }),
   ).join("\n");
@@ -118,4 +129,43 @@ function readSession(text, meter) {
     source: hasCode ? "Codex CLI" : "Claude Code",
   };
 }
+function readBatch(files, meter) {
+  if (files.length === 1) return readSession(files[0], meter);
+  const seen = new Map(),
+    rows = [],
+    sources = new Set();
+  let duplicates = 0,
+    skipped = 0;
+  files.forEach((text, index) => {
+    const keys = [];
+    try {
+      const part = readSession(text, meter, keys);
+      duplicates += part.duplicates;
+      skipped += part.skipped || 0;
+      sources.add(part.source || "Normalized JSONL");
+      part.rows.forEach((row, i) => {
+        const id = JSON.stringify([
+          part.source || "normalized",
+          part.source ? keys[i] : keys[i].key,
+        ]);
+        const signature = part.source ? JSON.stringify(row) : keys[i].signature;
+        if (seen.has(id)) {
+          if (seen.get(id) !== signature)
+            throw Error("Conflicting overlapping records");
+          duplicates++;
+          return;
+        }
+        seen.set(id, signature);
+        rows.push(row);
+        if (rows.length > 50000)
+          throw Error("Limit of 50,000 requests exceeded");
+      });
+    } catch (err) {
+      throw Error("File " + (index + 1) + " · " + err.message);
+    }
+  });
+  if (!rows.length) throw Error("No requests found");
+  return { rows, duplicates, skipped, source: [...sources].join(" + ") };
+}
+readSession.batch = readBatch;
 if (typeof module !== "undefined") module.exports = readSession;

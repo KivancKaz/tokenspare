@@ -54,7 +54,115 @@ function showRates() {
   const current = prices.get($("rateModel").value) || [];
   rateInputs.forEach((el, i) => (el.value = current[i] ?? ""));
 }
+let selectedDay = "";
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+if (localZone && localZone !== "UTC")
+  $("zone").add(new Option(localZone, localZone));
+$("provider").onchange =
+  $("zone").onchange =
+  $("allDays").onclick =
+    () => {
+      selectedDay = "";
+      render();
+    };
+$("metric").onchange = () => render();
+function timeline(all) {
+  if ($("provider").value)
+    all = all.filter((r) => r.provider === $("provider").value);
+  const days = Meter.daily(all, $("zone").value);
+  const metric = $("metric").value;
+  $("legend").hidden = metric !== "tokens";
+  const max = days.reduce((m, d) => Math.max(m, d[metric] ?? 0), 0);
+  const container = $("days"),
+    scroll = container.scrollLeft;
+  const active = document.activeElement?.dataset?.day;
+  const fragment = document.createDocumentFragment();
+  let current;
+  for (const d of days) {
+    if (d.day === selectedDay) current = d;
+    const b = document.createElement("button"),
+      bar = document.createElement("i"),
+      caption = document.createElement("span");
+    const partial = metric === "usd" && d.priced < d.calls;
+    caption.textContent =
+      metric === "usd"
+        ? cash(d.usd, d.priced) + (partial && d.priced ? "*" : "")
+        : num(d[metric]);
+    bar.style.height =
+      (d[metric] && max ? Math.max(3, (48 * d[metric]) / max) : 0) + "px";
+    if (metric === "tokens" && d.tokens) {
+      const x = (d.standard * 100) / d.tokens + "%",
+        y = ((d.standard + d.output) * 100) / d.tokens + "%";
+      bar.style.background =
+        "linear-gradient(to top,#6852d7 0 " +
+        x +
+        ",#008879 " +
+        x +
+        " " +
+        y +
+        ",#eda336 " +
+        y +
+        " 100%)";
+    }
+    if (partial) bar.className = "partial";
+    b.title =
+      d.day +
+      " · " +
+      d.calls +
+      " calls · " +
+      d.priced +
+      " priced · " +
+      num(d.tokens) +
+      " tokens · " +
+      num(d.standard) +
+      " standard input · " +
+      num(d.output) +
+      " output · " +
+      num(d.cache) +
+      " cache";
+    b.setAttribute("aria-label", b.title + " · " + caption.textContent);
+    b.dataset.day = d.day;
+    b.setAttribute("aria-pressed", selectedDay === d.day);
+    b.append(caption, bar, d.day);
+    b.onclick = () => {
+      selectedDay = selectedDay === d.day ? "" : d.day;
+      render();
+    };
+    fragment.append(b);
+  }
+  container.replaceChildren(fragment);
+  container.scrollLeft = scroll;
+  if (active)
+    Array.from(container.children)
+      .find((b) => b.dataset.day === active)
+      ?.focus({ preventScroll: true });
+  $("allDays").disabled = !current;
+  const missing = current
+    ? current.unpricedTokens
+    : days.reduce((n, d) => n + d.unpricedTokens, 0);
+  put(
+    "dayInfo",
+    (current
+      ? current.day + " · Summary and export filtered."
+      : "Select a day to filter.") +
+      " Imported days may be incomplete." +
+      (missing ? " " + num(missing) + " unpriced tokens in selection." : "") +
+      (metric === "usd" && days.some((d) => d.priced && d.priced < d.calls)
+        ? " * Priced subtotal only."
+        : ""),
+  );
+  return current?.rows ?? all;
+}
 function resetRates() {
+  selectedDay = "";
+  $("days").scrollLeft = 0;
+  $("provider").replaceChildren(
+    new Option("All providers", ""),
+    ...Array.from(
+      new Set(state.rows.map((r) => r.provider)),
+      (v) => new Option(v, v),
+    ),
+  );
   prices.clear();
   const models = new Map();
   for (const r of state.rows)
@@ -154,9 +262,10 @@ function render() {
   const settings = Object.fromEntries(
     Object.keys(fields).map((k) => [k, $(k).valueAsNumber]),
   );
-  let r;
+  let r, all;
   try {
-    pricedRows = Meter.priceRows(state.rows, prices);
+    all = Meter.priceRows(state.rows, prices);
+    pricedRows = timeline(all);
     r = Meter.analyze(pricedRows, settings);
   } catch (e) {
     put("error", e.message);
@@ -168,7 +277,14 @@ function render() {
   }
   put("error", "");
   $("save").disabled = false;
+  const selectedModels = new Set(pricedRows.map(Meter.rateKey));
   summary = {
+    scope: {
+      provider: $("provider").value || null,
+      day: selectedDay || null,
+      timeZone: $("zone").value,
+      files: state.files || 1,
+    },
     source: state.source || "Normalized JSONL",
     skipped: state.skipped || 0,
     demo: state.demo,
@@ -177,11 +293,11 @@ function render() {
     overrides: Array.from(prices, ([key, rates]) => ({
       modelKey: JSON.parse(key),
       usdPerMillion: rates,
-    })),
+    })).filter((o) => selectedModels.has(JSON.stringify(o.modelKey))),
     ...r,
   };
   simulate();
-  const eligible = pricedRows.filter(
+  const eligible = all.filter(
     (row, i) =>
       state.rows[i].usd === null && Meter.rateKey(row) === $("rateModel").value,
   );
@@ -198,14 +314,14 @@ function render() {
   put(
     "meta",
     num(r.calls) +
-      " unique calls · " +
-      state.duplicates +
-      " duplicates skipped · " +
-      (state.source
-        ? state.skipped + " incomplete or empty events skipped · "
-        : "") +
+      " selected calls · " +
       num(r.peak) +
-      " tokens in the largest request",
+      " tokens in the largest selected request · " +
+      state.duplicates +
+      " duplicates skipped on import" +
+      (state.source
+        ? " · " + state.skipped + " incomplete or empty events skipped"
+        : ""),
   );
   put("tokens", num(r.tokens));
   put("cached", num(r.cached) + " cache reads · " + num(r.written) + " writes");
@@ -260,12 +376,13 @@ function demo() {
   const lines = Array.from({ length: 32 }, (_, i) =>
     JSON.stringify({
       id: String(i),
+      timestamp: new Date(Date.UTC(2026, 11, 1 + (i % 8), 12)).toISOString(),
       task: tasks[i % 5],
       provider: "Example",
       model: "Cloud A",
       input: [42000, 18000, 9000, 6000, 1200][i % 5] + i * 17,
       output: 500 + i * 50,
-      cached: i % 3 ? 0 : 1000,
+      cached: i % 3 ? 0 : [20000, 8000, 5000, 2400, 1000][i % 5],
       rates: [3, 0.3, 15],
     }),
   );
@@ -275,14 +392,21 @@ function demo() {
 }
 $("open").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
-  const f = e.target.files[0];
+  const files = Array.from(e.target.files);
   e.target.value = "";
-  if (!f) return;
+  if (!files.length) return;
   try {
-    if (f.size > 10485760) throw Error("File exceeds 10 MiB");
-    const parsed = readSession(await f.text(), Meter);
+    if (
+      files.length > 100 ||
+      files.reduce((sum, f) => sum + f.size, 0) > 10485760
+    )
+      throw Error("Limit of 100 files and 10 MiB combined");
+    const parsed = readSession.batch(
+      await Promise.all(files.map((f) => f.text())),
+      Meter,
+    );
     if (!$("save").disabled) {
-      state = { ...parsed, demo: false };
+      state = { ...parsed, files: files.length, demo: false };
       resetRates();
       render();
     } else throw Error("Fix the model settings before importing.");

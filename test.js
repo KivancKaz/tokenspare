@@ -186,3 +186,72 @@ test("peak can move after trim and return to baseline", () => {
   assert.equal(scenario(a, 100, 0).trimmedPeak, 110);
   assert.equal(scenario(a.slice(0, 1), 0, 100).trimmedPeak, 10);
 });
+const meter = require("./meter");
+const dated = (time) =>
+  JSON.stringify({ ...JSON.parse(first), timestamp: time });
+test("explicit zone shifts midnight boundary", () => {
+  const a = parse(dated("2026-03-01T22:00:00Z")).rows;
+  assert.equal(meter.daily(a, "UTC")[0].day, "2026-03-01");
+  assert.equal(meter.daily(a, "Europe/Istanbul")[0].day, "2026-03-02");
+});
+test("invalid or ambiguous times remain undated", () => {
+  for (const value of ["2026-01-01T09:00:00", "2026-02-30T00:00:00Z", null, 17])
+    assert.equal(
+      meter.daily(parse(dated(value)).rows, "UTC")[0].day,
+      "Undated",
+    );
+});
+test("unknown cost does not imply free", () => {
+  assert.equal(meter.daily([rows[2]], "UTC")[0].usd, null);
+  const d = meter.daily(rows, "UTC")[0];
+  assert.equal(d.priced, 2);
+  assert.equal(d.calls, 3);
+});
+test("deduplicate across normalized files without IDs in results", () => {
+  const result = readSession.batch([data, data], meter);
+  assert.equal(result.duplicates, 3);
+  assert.equal(result.rows.length, 3);
+  assert.equal(result.rows[0].id, undefined);
+});
+test("deduplicate Claude snapshots across files and reject conflicts", () => {
+  const c = JSON.stringify(claudeEvent(10));
+  assert.equal(readSession.batch([c, c], meter).rows.length, 1);
+  assert.throws(() =>
+    readSession.batch([c, JSON.stringify(claudeEvent(20))], meter),
+  );
+});
+test("distinct Codex sessions keep equal totals", () => {
+  const make = (id) =>
+    [
+      JSON.stringify({ type: "session_meta", payload: { id } }),
+      JSON.stringify(codexEvent(15)),
+    ].join("\n");
+  assert.equal(
+    readSession.batch([make("a"), make("b"), make("a")], meter).rows.length,
+    2,
+  );
+  assert.throws(() =>
+    readSession.batch([make("a"), JSON.stringify(codexEvent(15))], meter),
+  );
+});
+test("daily token breakdown reconciles with total including writes", () => {
+  const [d] = meter.daily(rows, "UTC");
+  assert.equal(d.unpricedTokens, 1600);
+  assert.equal(d.cache, 30000);
+  assert.equal(d.standard + d.output + d.cache, d.tokens);
+  const [c] = meter.daily([{ ...rows[0], written: 200 }], "UTC");
+  assert.equal(c.cache, 30200);
+  assert.equal(c.standard, 9800);
+});
+test("different rates conflict even when cached usage is zero", () => {
+  const a = JSON.parse(data.split("\n")[1]);
+  const b = { ...a, rates: [3, 100, 15] };
+  assert.throws(
+    () =>
+      readSession.batch(
+        [a, b].map((r) => JSON.stringify(r)),
+        meter,
+      ),
+    /Conflicting/,
+  );
+});

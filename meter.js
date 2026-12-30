@@ -3,7 +3,63 @@ const Meter = (() => {
   function check(ok, msg) {
     if (!ok) throw Error(msg);
   }
-  function parse(text) {
+  // Accept explicit offsets only. Never silently assign the host timezone.
+  function instant(value) {
+    if (
+      typeof value !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+        value,
+      )
+    )
+      return null;
+    const ms = Date.parse(value);
+    if (
+      !Number.isFinite(ms) ||
+      new Date(value.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) !==
+        value.slice(0, 10)
+    )
+      return null;
+    return ms;
+  }
+  function daily(rows, zone) {
+    const fmt = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const buckets = new Map();
+    for (const row of rows) {
+      const day = row.time == null ? "Undated" : fmt.format(row.time);
+      if (!buckets.has(day))
+        buckets.set(day, {
+          day,
+          calls: 0,
+          tokens: 0,
+          standard: 0,
+          cache: 0,
+          output: 0,
+          unpricedTokens: 0,
+          usd: null,
+          priced: 0,
+          rows: [],
+        });
+      const b = buckets.get(day);
+      b.rows.push(row);
+      b.calls++;
+      b.tokens += row.tokens;
+      b.cache += row.cached + row.written;
+      b.standard += row.input - row.cached - row.written;
+      b.output += row.output;
+      if (row.usd === null) b.unpricedTokens += row.tokens;
+      if (row.usd !== null) {
+        b.priced++;
+        b.usd = (b.usd ?? 0) + row.usd;
+      }
+    }
+    return [...buckets.values()].sort((a, b) => a.day.localeCompare(b.day));
+  }
+  function parse(text, keys) {
     const seen = new Map(),
       rows = [];
     let duplicates = 0;
@@ -14,6 +70,7 @@ const Meter = (() => {
       if (!line.trim()) continue;
       try {
         const {
+          timestamp,
           provider,
           model,
           id,
@@ -57,7 +114,9 @@ const Meter = (() => {
                 output * rates[2]) /
               1e6;
         const key = JSON.stringify([provider, id]);
+        const time = instant(timestamp);
         const signature = JSON.stringify([
+          time,
           model,
           task,
           input,
@@ -74,7 +133,9 @@ const Meter = (() => {
           continue;
         }
         seen.set(key, signature);
+        keys?.push({ key, signature });
         rows.push({
+          time,
           provider,
           model,
           task,
@@ -236,6 +297,6 @@ const Meter = (() => {
       return { ...r, usd: usd / 1e6, inputRate: rates[0] ?? 0 };
     });
   }
-  return { parse, analyze, scenario, rateKey, priceRows };
+  return { daily, parse, analyze, scenario, rateKey, priceRows };
 })();
 if (typeof module !== "undefined") module.exports = Meter;

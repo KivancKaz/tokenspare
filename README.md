@@ -18,14 +18,25 @@ Move the slider to reduce uncached input by 0–60% per request. TokenSpare roun
 
 LocalLens compares the largest original request with the largest simulated request on a shared scale. The peak can move to a different request as you adjust the slider. Memory overflows and model context limits are flagged separately. Set the slider to zero to reproduce the baseline.
 
-## Import a coding session
+## Explore daily usage
 
-Select **Import JSONL** and choose one local session file up to 10 MiB. Each import replaces the current dataset. The parser works in your browser. Keep raw logs private because they can contain prompts, source code and tool output.
+Start with **Load demo** and click a day in the eight-day chart. Check which workloads account for that day's tokens, then change the local model to see which requests fit. Click the same day again or choose **All days** to clear the date filter.
+
+- **Tokens** separates standard input, output and cache reads plus writes. Hover over a bar for exact counts. **Calls** shows request volume. **API cost** shows the priced subtotal. A striped bar or asterisk indicates partial pricing. **Unpriced** means no price is available.
+- Select a provider to narrow the chart. The selected provider and day apply to the summary, workload breakdown, trim simulation, LocalLens and JSON export. File, skip and duplicate counts describe the whole import. Rate edits apply across the import.
+- Dates default to UTC. Choose your browser's time zone to regroup calls around local midnight. Changing provider or time zone clears the day selection. Only recorded dates appear and days can be incomplete.
+- Add an optional ISO 8601 `timestamp` such as `"2026-12-01T22:15:00Z"` or `"2026-12-02T01:15:00+03:00"` to each normalized record. These examples represent the same instant. Missing, invalid or offset-free times appear under **Undated**, including the bundled example.
+
+## Import coding sessions
+
+Select **Import JSONL** and choose up to 100 files together (10 MiB combined, 50,000 unique calls). Use one format per file. Different files can use different formats. Each import replaces the current dataset. The parser works in your browser. Keep raw logs private because they can contain prompts, source code and tool output.
 
 | Source | Typical location | How requests are counted |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects/` | Assistant usage records keyed by message ID with request ID as fallback. The last snapshot wins. Input includes ordinary tokens, cache writes and cache reads. |
 | Codex CLI | `~/.codex/sessions/` | Token count events with last_token_usage. Repeated consecutive cumulative totals are counted once. Reasoning tokens are already included in output. |
+
+Overlapping files are checked within each format using provider and request ID for normalized logs, message ID (or request ID fallback) for Claude Code, and session ID plus cumulative counters for Codex CLI. Matching records count once. Conflicts across files reject the batch and retain the previous dataset. Multi-file Codex imports require `session_meta.id` and cumulative counters. Avoid importing the same activity in both native and normalized formats.
 
 Native sessions start as **Unpriced**. Use the rate editor for known models. Native logs group by tool and model. The parser ignores transcript content, skips events without supported usage and cannot reconstruct missing calls. Codex events without cumulative counters may repeat. These adapters are experimental and tested on synthetic fixtures. They do not track website subscriptions.
 
