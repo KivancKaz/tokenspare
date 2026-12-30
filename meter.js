@@ -74,6 +74,7 @@ const Meter = (() => {
           output,
           cached,
           usd,
+          inputRate: rates?.[0] ?? null,
           tokens: input + output,
         });
         check(rows.length <= 50000, "Limit of 50,000 requests exceeded");
@@ -167,6 +168,27 @@ const Meter = (() => {
       groups: [...groups.values()].sort((a, b) => b.tokens - a.tokens),
     };
   }
-  return { parse, analyze };
+  function scenario(rows, capacity, percent) {
+    check(
+      Number.isInteger(percent) && percent >= 0 && percent <= 100,
+      "Invalid percentage",
+    );
+    let removed = 0,
+      extra = 0,
+      usd = 0;
+    for (const r of rows) {
+      const trim = Math.floor(((r.input - r.cached) * percent) / 100);
+      removed += trim;
+      if (r.tokens > capacity && r.tokens - trim <= capacity) extra++;
+      if (r.inputRate !== null) usd += (trim * r.inputRate) / 1e6;
+    }
+    return {
+      percent,
+      removed,
+      extra,
+      usd: rows.some((r) => r.inputRate !== null) ? usd : null,
+    };
+  }
+  return { parse, analyze, scenario };
 })();
 if (typeof module !== "undefined") module.exports = Meter;

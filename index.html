@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; base-uri 'none'"
     />
-    <title>AgentMeter · LocalLens</title>
+    <title>TokenSpare · LocalLens</title>
     <style>
       * {
         box-sizing: border-box;
@@ -200,7 +200,7 @@
   <body>
     <header>
       <div class="row">
-        <strong><i>▥</i> AgentMeter</strong><span id="mode">Demo data</span>
+        <strong><i>▥</i> TokenSpare</strong><span id="mode">Demo data</span>
       </div>
       <div class="row">
         <button id="reset">Load demo</button
@@ -210,6 +210,10 @@
       </div>
     </header>
     <h1>Which requests could run locally?</h1>
+    <p>
+      Import a Claude Code session, Codex CLI session or normalized JSONL file.
+      Processing stays in this tab.
+    </p>
     <small id="meta"></small>
     <div role="alert" id="error"></div>
     <div class="stats">
@@ -228,6 +232,28 @@
     </div>
     <main>
       <section>
+        <div
+          style="
+            padding: 16px;
+            background: #f0edff;
+            border-radius: 12px;
+            margin-bottom: 18px;
+          "
+        >
+          <label
+            >What if uncached input fell by <span id="pct"></span>?
+            <input
+              id="trim"
+              type="range"
+              min="0"
+              max="60"
+              step="5"
+              value="20"
+              style="accent-color: #573bca; padding: 0"
+          /></label>
+          <div id="impact" aria-live="polite"></div>
+          <small>Simulation only · Cached tokens and output stay fixed.</small>
+        </div>
         <h2>Workloads</h2>
         <p>
           Token volume relative to the largest group. Fit counts use the
@@ -268,6 +294,7 @@
       >
     </footer>
     <script src="meter.js"></script>
+    <script src="sessions.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -19,6 +19,25 @@ const fields = {
   margin: ["Reserve · MiB", 512],
 };
 let state, summary;
+function simulate() {
+  const percent = Number($("trim").value);
+  put("pct", percent + "%");
+  if ($("save").disabled) {
+    put("impact", "—");
+    return;
+  }
+  const s = Meter.scenario(state.rows, summary.capacity, percent);
+  summary.scenario = s;
+  put(
+    "impact",
+    num(s.removed) +
+      " fewer tokens · " +
+      s.extra +
+      " more calls fit" +
+      (s.usd === null ? "" : " · " + cash(s.usd, 1) + " less on priced calls"),
+  );
+}
+$("trim").oninput = simulate;
 for (const [id, [name, value]] of Object.entries(fields)) {
   const label = document.createElement("label"),
     input = document.createElement("input");
@@ -60,19 +79,31 @@ function render() {
     put("error", e.message);
     $("save").disabled = true;
     for (const id of ["fit", "cost", "capacity", "peak"]) put(id, "—");
+    simulate();
     $("list").replaceChildren();
     return;
   }
   put("error", "");
   $("save").disabled = false;
-  summary = { demo: state.demo, duplicates: state.duplicates, settings, ...r };
-  put("mode", state.demo ? "Demo data" : "Imported data");
+  summary = {
+    source: state.source || "Normalized JSONL",
+    skipped: state.skipped || 0,
+    demo: state.demo,
+    duplicates: state.duplicates,
+    settings,
+    ...r,
+  };
+  simulate();
+  put("mode", state.demo ? "Demo data" : state.source || "Imported data");
   put(
     "meta",
     num(r.calls) +
       " unique calls · " +
       state.duplicates +
       " duplicates skipped · " +
+      (state.source
+        ? state.skipped + " incomplete or empty events skipped · "
+        : "") +
       num(r.peak) +
       " tokens in the largest request",
   );
@@ -148,7 +179,7 @@ $("file").onchange = async (e) => {
   if (!f) return;
   try {
     if (f.size > 10485760) throw Error("File exceeds 10 MiB");
-    const parsed = Meter.parse(await f.text());
+    const parsed = readSession(await f.text(), Meter);
     if (!$("save").disabled) {
       state = { ...parsed, demo: false };
       render();
@@ -162,6 +193,7 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => {
   for (const [id, [, v]] of Object.entries(fields)) $(id).value = v;
+  $("trim").value = 20;
   $("profile").selectedIndex = 1;
   demo();
 };
@@ -170,7 +202,7 @@ $("save").onclick = () => {
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(summary, null, 2)], { type: "application/json" }),
   );
-  a.download = state.demo ? "demo-summary.json" : "agentmeter-summary.json";
+  a.download = state.demo ? "demo-summary.json" : "tokenspare-summary.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
