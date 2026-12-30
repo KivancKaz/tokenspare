@@ -1,0 +1,6 @@
+*.jsonl
+!example.jsonl
+*summary.json
+.env
+__pycache__/
+node_modules/
