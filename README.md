@@ -1,5 +1,7 @@
 # TokenSpare + LocalLens
 
+**Availability ladder** · Choose Try example under GPULook. For each target from 25% to 100%, see how many calls individually fit often enough before and after uniform trim. A high average across all pairs can hide calls that never fit. The selected row is highlighted. JSON exports include replay.levels. These are historical estimates and do not establish continuous availability.
+
 See which AI tasks use the most tokens and how many requests might fit on one local GPU. Changing the model or available memory recalculates the fit **for each recorded request**. No API key, server or build step.
 
 ![TokenSpare demo showing a workload breakdown and LocalLens memory controls](preview.jpg)

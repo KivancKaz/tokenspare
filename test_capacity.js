@@ -32,3 +32,32 @@ for (let seed = 501; seed <= 650; seed++) {
     }
   });
 }
+
+test("availability ladder counts calls against each individual sample", () => {
+  const profile = {samples:10,bins:[[4096,3],[8192,5]],unknown:1,blocked:1,warming:0};
+  const settings = {weights:2048,scratch:512,margin:512,kv:128,context:32768};
+  const rows = [8192,8193,32000,40000,100000].map(input =>
+    ({input, tokens:input, cached:0, written:0}));
+  for (let percent=0;percent<=60;percent++) {
+    const levels = Meter.serviceLevels(rows, profile, settings, percent);
+    for (const level of levels) {
+      const slots = [4096,4096,4096,8192,8192,8192,8192,8192,0,0];
+      const count = p => rows.filter(r => {
+        const size = r.tokens - Math.floor(r.input*p/100);
+        return size <= 32768 && slots.filter(m => m >= 3072+size/8).length*10 >= level.target;
+      }).length;
+      assert.equal(level.before,count(0));
+      assert.equal(level.simulated,count(percent));
+    }
+  }
+});
+
+test("protected inputs cannot create false gains", () => {
+  const profile = {samples:1,bins:[[1024,1]]};
+  const s = {weights:512,scratch:0,margin:0,kv:1024,context:2048};
+  const rows = [{input:513, tokens:513, cached:400, written:113}];
+  for (const row of Meter.serviceLevels(rows,profile,s,60)) {
+    assert.equal(row.simulated,0);
+    assert.equal(row.gained,0);
+  }
+});

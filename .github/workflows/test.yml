@@ -20,3 +20,15 @@ jobs:
         run: |
           google-chrome --headless --disable-gpu --dump-dom "file://$PWD/index.html" > "$RUNNER_TEMP/demo.html"
           grep -E 'id="selectResult"[^>]*>[0-9]+ of 32 fit' "$RUNNER_TEMP/demo.html"
+          cp index.html probe.html
+          sed -i '/<script src="app.js"/a\    <script src="probe.js"></script>' probe.html
+          cat >probe.js <<'JS'
+          document.getElementById("sampleGpu").click();
+          const rows = document.querySelectorAll("#serviceLevels tr");
+          if (rows.length === 5 && rows[1].className === "chosen" &&
+              rows[4].cells[1].textContent === "—" && rows[4].cells[3].textContent === "0") {
+            document.title = "Profile ladder passed";
+          }
+          JS
+          google-chrome --headless --disable-gpu --dump-dom "file://$PWD/probe.html" > "$RUNNER_TEMP/probe.html"
+          grep -F '<title>Profile ladder passed</title>' "$RUNNER_TEMP/probe.html"

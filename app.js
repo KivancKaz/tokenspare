@@ -201,7 +201,24 @@ function showReplay() {
     ? "Availability target missed by " + num(capacity.shortfall) + " samples."
     : "Up to " + num(capacity.capacity) + " tokens per call at " +
       num(capacity.target) + "% availability (" + num(capacity.freeMiB) + " MiB threshold).");
+  const levels = Meter.serviceLevels(pricedRows, gpuProfile.data, summary.settings,
+    Number($("trim").value));
+  const body = $("serviceLevels");
+  body.replaceChildren();
+  for (const level of levels) {
+    const tr = document.createElement("tr");
+    if (level.target === capacity.target) tr.className = "chosen";
+    for (const label of [level.target + "%", level.capacity === null ? "—" : num(level.capacity),
+        num(level.before), num(level.simulated)]) {
+      const td = document.createElement("td");
+      td.textContent = label;
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  put("levelLabel", num(pricedRows.length) + " calls · before and after uniform trim");
   summary.replay = {
+    levels,
     capacity,
     example: gpuProfile.example,
     original: base,

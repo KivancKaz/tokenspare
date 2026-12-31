@@ -436,6 +436,30 @@ const Meter = (() => {
     }
     return {target, required, capacity:null, freeMiB:null, shortfall:required-covered};
   }
+  // For each historical availability goal, count distinct calls meeting it.
+  // Sorting once avoids enumerating every request/sample pair.
+  function serviceLevels(rows, profile, settings, percent) {
+    check(Number.isInteger(percent) && percent >= 0 && percent <= 100, "Invalid trim");
+    const original = rows.map(r => r.tokens).sort((a,b) => a-b);
+    const after = rows.map(r => r.tokens -
+      Math.floor((r.input - r.cached - r.written) * percent / 100)).sort((a,b) => a-b);
+    function count(values, cap) {
+      if (cap === null) return 0;
+      let lo = 0, hi = values.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (values[mid] <= cap) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+    return [25,50,75,90,100].map(target => {
+      const {capacity, required} = profileCapacity(profile, settings, target);
+      const before = count(original, capacity);
+      const simulated = count(after, capacity);
+      return {target, required, capacity, before, simulated, gained:simulated-before};
+    });
+  }
   function replay(rows, p, { weights, kv, scratch, margin, context }, percent) {
     const fixed = weights + scratch + margin;
     const calls = rows
@@ -468,6 +492,7 @@ const Meter = (() => {
     };
   }
   return {
+    serviceLevels,
     profileCapacity,
     selective,
     memoryTarget,

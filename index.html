@@ -323,6 +323,11 @@
       #selective details { margin: 12px 0 0; color: #162d31; }
       #selective select { margin-top: 6px; width: 100%; }
       #selectTasks, #thresholds { overflow-wrap: anywhere; }
+      #availability { width:100%; border-collapse: collapse; font-size:13px; }
+      #availability caption { text-align:left; padding:10px 0; }
+      #availability td, #availability th { padding:7px 4px; text-align:right; border-bottom:1px solid #d6daea; }
+      #availability :is(td,th):first-child { text-align:left; }
+      #availability .chosen { background:#dedaff; color:#34257c; font-weight:700; }
     </style>
   </head>
   <body>
@@ -526,6 +531,14 @@
               </select>
             </label>
             <p id="sampleCapacity" aria-live="polite"></p>
+            <div style="overflow:auto">
+              <table id="availability">
+                <caption id="levelLabel"></caption>
+                <thead><tr><th>Available</th><th>Tokens</th><th>Before</th><th>After</th></tr></thead>
+                <tbody id="serviceLevels"></tbody>
+              </table>
+            </div>
+            <small>Each call must fit individually in at least the indicated share of samples. A dash means even one token misses the target.</small>
             <small>Pair coverage · original → trimmed</small>
             <b id="pairRate"></b>
             <progress
