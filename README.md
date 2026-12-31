@@ -87,6 +87,10 @@ record(response, provider="my-api", task="Review", rates=[3, 0.3, 15])
 
 Import the resulting **usage.jsonl**. The helper appends only labels, request ID, model, usage counters and optional rates. If cached usage is unavailable and cache rates differ, omit rates. Keep private logs outside public repositories.
 
+## Availability target
+
+Load the sample GPULook profile or import a v1 histogram. Select a percentage to see the largest single-call token count supported by at least that fraction of recorded samples. Busy, warming and unknown observations stay in the denominator. The result uses the current model settings, including reserve and context limit. It measures historical availability separately from the share of calls that fit. It does not forecast uninterrupted runtime. Export includes replay.capacity.
+
 ## Selective trim
 
 Suppose two calls exceed capacity by 12 and 500 tokens. If only one more call must fit, removing 12 tokens from the first may be sufficient. Set the desired share, use the slider as a per-call ceiling and choose a minimum amount of uncached input to keep. The minimum applies only to the selective plan. A shorter input is left intact.
@@ -116,6 +120,6 @@ A request fits when input plus output stays within capacity. The default 512 MiB
 
 ## Contribute
 
-Run `node --test test.js test_rounds.js test_selective.js test_ui.js` with Node 20+ to test the accounting engine. Useful first contributions include a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
+Run `node --test test.js test_rounds.js test_selective.js test_capacity.js test_ui.js` with Node 20+ to test the accounting engine. Useful first contributions include a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
 
 [MIT license](LICENSE)

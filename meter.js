@@ -419,6 +419,23 @@ const Meter = (() => {
     return p;
   }
   // Each selected request is paired with every sample, with no time alignment.
+  // Conservative context limit at a requested share of all recorded samples.
+  function profileCapacity(profile, settings, target) {
+    check(Number.isInteger(target) && target > 0 && target <= 100, "Invalid target");
+    const {weights, scratch, margin, context, kv} = settings;
+    const required = Math.ceil(profile.samples * target / 100);
+    const fixed = weights + scratch + margin;
+    let covered = 0;
+    for (let i = profile.bins.length - 1; i >= 0; i--) {
+      const [free, count] = profile.bins[i];
+      const capacity = Math.min(context, Math.floor((free - fixed) * 1024 / kv));
+      if (capacity < 1) break;
+      covered += count;
+      if (covered >= required)
+        return {target, required, capacity, freeMiB:free, shortfall:0};
+    }
+    return {target, required, capacity:null, freeMiB:null, shortfall:required-covered};
+  }
   function replay(rows, p, { weights, kv, scratch, margin, context }, percent) {
     const fixed = weights + scratch + margin;
     const calls = rows
@@ -451,6 +468,7 @@ const Meter = (() => {
     };
   }
   return {
+    profileCapacity,
     selective,
     memoryTarget,
     advise,

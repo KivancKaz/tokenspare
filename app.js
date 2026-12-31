@@ -195,7 +195,14 @@ function showReplay() {
     Meter.replay(pricedRows, gpuProfile.data, summary.settings, p);
   const base = calc(0),
     trimmed = calc(Number($("trim").value));
+  const capacity = Meter.profileCapacity(gpuProfile.data, summary.settings,
+    Number($("sampleTarget").value));
+  put("sampleCapacity", capacity.capacity === null
+    ? "Availability target missed by " + num(capacity.shortfall) + " samples."
+    : "Up to " + num(capacity.capacity) + " tokens per call at " +
+      num(capacity.target) + "% availability (" + num(capacity.freeMiB) + " MiB threshold).");
   summary.replay = {
+    capacity,
     example: gpuProfile.example,
     original: base,
     simulated: trimmed,
@@ -240,6 +247,7 @@ function setGpu(data, example = false) {
   put("gpuError", "");
   render();
 }
+$("sampleTarget").onchange = showReplay;
 $("sampleGpu").onclick = () => setGpu(Meter.readProfile(sampleProfile), true);
 $("clearGpu").onclick = () => setGpu(null);
 $("openGpu").onclick = () => $("gpuFile").click();
@@ -537,6 +545,7 @@ $("reset").onclick = () => {
   put("gpuError", "");
   for (const [id, [, v]] of Object.entries(fields)) $(id).value = v;
   $("protect").value = "0";
+  $("sampleTarget").value = "50";
   $("fitTarget").value = "95";
   $("trim").value = 20;
   $("profile").selectedIndex = 1;
