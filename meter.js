@@ -271,6 +271,94 @@ const Meter = (() => {
       usd: rows.some((r) => r.inputRate !== null) ? usd : null,
     };
   }
+  // Histogram of the first whole-percent reduction that fits each call.
+  // Cached reads, writes and outputs cannot be trimmed.
+  function advise(rows, capacity, target = 95, ceiling = 60) {
+    check(Number.isSafeInteger(capacity) && capacity >= 0, "Invalid capacity");
+    check(Number.isInteger(target) && target >= 1 && target <= 100, "Invalid target");
+    check(Number.isInteger(ceiling) && ceiling >= 0 && ceiling <= 100, "Invalid ceiling");
+    const first = Array(101).fill(0);
+    let locked = 0, unpriced = 0, peakFloor = 0;
+    for (const r of rows) {
+      const flexible = r.input - r.cached - r.written;
+      const need = r.tokens - capacity;
+      peakFloor = Math.max(peakFloor, r.tokens - flexible);
+      if (r.inputRate == null) unpriced++;
+      if (need <= 0) first[0]++;
+      else if (need > flexible) locked++;
+      else first[Math.ceil((need * 100) / flexible)]++;
+    }
+    const required = Math.ceil((rows.length * target) / 100);
+    let fit = 0, minimum = null;
+    const curve = [];
+    for (let p = 0; p <= ceiling; p++) {
+      fit += first[p];
+      if (minimum === null && fit >= required && required) minimum = p;
+      if (p === 0 || first[p] || p === ceiling) curve.push({ percent: p, fit });
+    }
+    const estimate = minimum === null ? null : scenario(rows, capacity, minimum);
+    return {
+      target, required, ceiling, minimum, current: first[0], best: fit,
+      locked, beyondCeiling: rows.length - fit - locked, peakFloor,
+      priced: rows.length - unpriced, total: rows.length, estimate, curve,
+    };
+  }
+  // Smallest capacity covering the requested share at a fixed reduction.
+  function memoryTarget(rows, settings, percent, target) {
+    check(Number.isInteger(target) && target >= 1 && target <= 100, "Invalid target");
+    check(Number.isInteger(percent) && percent >= 0 && percent <= 100, "Invalid percentage");
+    if (!rows.length) return null;
+    const { free, weights, scratch, margin, kv, context } = settings;
+    const required = Math.ceil(rows.length * target / 100);
+    const sizes = rows.map(r => r.tokens -
+      Math.floor((r.input - r.cached - r.written) * percent / 100));
+    sizes.sort((x, y) => x - y);
+    const tokens = sizes[required - 1];
+    const minimumMiB = Math.ceil(weights + scratch + margin + tokens * kv / 1024);
+    return { required, tokens, minimumMiB, extraMiB: Math.max(0, minimumMiB - free),
+      contextShortfall: Math.max(0, tokens - context) };
+  }
+  // Each call has equal value. Select the smallest feasible deficits first.
+  function selective(rows, capacity, target, ceiling, protect = 0) {
+    check(Number.isSafeInteger(capacity) && capacity >= 0, "Invalid capacity");
+    check(Number.isInteger(target) && target >= 1 && target <= 100, "Invalid target");
+    check(Number.isInteger(ceiling) && ceiling >= 0 && ceiling <= 100, "Invalid ceiling");
+    check(Number.isSafeInteger(protect) && protect >= 0, "Invalid protected input");
+    const required = Math.ceil(rows.length * target / 100);
+    const options = [];
+    let current = 0, uniform = 0, protectedOut = 0;
+    rows.forEach((r, index) => {
+      const editable = r.input - r.cached - r.written;
+      const rawLimit = Math.floor(editable * ceiling / 100);
+      const limit = Math.min(rawLimit, Math.max(0, editable - protect));
+      uniform += limit;
+      const deficit = r.tokens - capacity;
+      if (deficit <= 0) current++;
+      else if (deficit <= limit) options.push({ index, deficit });
+      else if (deficit <= rawLimit) protectedOut++;
+    });
+    options.sort((a,b) => a.deficit - b.deficit || a.index - b.index);
+    const pick = options.slice(0, Math.max(0, required - current));
+    let removed = 0, priced = 0, usd = 0;
+    const tasks = new Map();
+    for (const {index, deficit} of pick) {
+      const row = rows[index];
+      removed += deficit;
+      if (row.inputRate != null) {
+        priced++;
+        usd += row.inputRate * deficit / 1e6;
+      }
+      const group = tasks.get(row.task) || {task:row.task, calls:0, tokens:0};
+      group.calls++;
+      group.tokens += deficit;
+      tasks.set(row.task, group);
+    }
+    const fit = current + pick.length;
+    return { required, ceiling, protect, current, fit, changed:pick.length,
+      shortfall:Math.max(0, required - fit), protectedOut, removed,
+      preserved:uniform - removed, priced, usd:priced ? usd : null,
+      tasks:Array.from(tasks.values()).sort((a,b) => b.tokens - a.tokens) };
+  }
   function rateKey(r) {
     return JSON.stringify([r.provider, r.model]);
   }
@@ -363,6 +451,9 @@ const Meter = (() => {
     };
   }
   return {
+    selective,
+    memoryTarget,
+    advise,
     replay,
     readProfile,
     daily,

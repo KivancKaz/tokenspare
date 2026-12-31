@@ -264,6 +264,10 @@ function simulate() {
   if ($("save").disabled) {
     $("comparison").hidden = true;
     put("impact", "—");
+    for (const id of ["advice", "thresholds", "fitCoverage", "targetMemory"]) put(id, "—");
+    for (const id of ["selectResult", "selectDetail", "selectTasks"]) put(id, "—");
+    $("selectProgress").value = 0;
+    $("applyTrim").disabled = true;
     return;
   }
   const s = Meter.scenario(pricedRows, summary.capacity, percent);
@@ -292,6 +296,36 @@ function simulate() {
     );
   }
   summary.scenario = s;
+  const a = Meter.advise(pricedRows, summary.capacity, Number($("fitTarget").value));
+  summary.advisor = a;
+  const plan = Meter.selective(pricedRows, summary.capacity, a.target, percent,
+    Number($("protect").value ?? 0));
+  summary.selective = plan;
+  $("selectProgress").max = Math.max(1, pricedRows.length);
+  $("selectProgress").value = plan.fit;
+  put("selectResult", num(plan.fit) + " of " + num(pricedRows.length) + " fit · " +
+    (plan.shortfall ? num(plan.shortfall) + " short of target" : "Target met"));
+  put("selectDetail", "Cut " + num(plan.removed) + " tokens across " + num(plan.changed) +
+    " calls. Keep " + num(plan.preserved) + " more tokens than trimming every call to its limit. " +
+    num(plan.protectedOut) + " calls blocked by the minimum.");
+  put("selectTasks", plan.tasks.slice(0, 8).map(g => g.task + ": " + num(g.calls) +
+    " calls, " + num(g.tokens) + " tokens").join(" · ") +
+    (plan.tasks.length > 8 ? " · More in JSON export" : "") || "No edits needed or possible.");
+  const m = Meter.memoryTarget(pricedRows, summary.settings, percent, a.target);
+  summary.targetMemory = m;
+  put("targetMemory", m ? "At " + percent + "% trim: " + num(m.minimumMiB) +
+    " MiB free required (" + num(m.extraMiB) + " MiB short). " +
+    (m.contextShortfall ? "Model context also needs " + num(m.contextShortfall) +
+      " more tokens." : "Model context is sufficient.") : "No calls selected.");
+  const headline = a.minimum === null
+    ? "Target out of reach at 60% trim."
+    : "Minimum trim: " + a.minimum + "% for at least " + num(a.required) + " calls.";
+  put("advice", headline + " At 60%, " + num(a.best) + " of " + num(a.total) +
+    " fit. " + num(a.locked) + " exceed capacity even without uncached input.");
+  $("applyTrim").disabled = a.minimum === null || percent === a.minimum;
+  put("fitCoverage", num(a.priced) + " of " + num(a.total) + " calls priced. " +
+    num(a.beyondCeiling) + " would need more than 60% trim. Peak fixed tokens: " + num(a.peakFloor) + ".");
+  put("thresholds", a.curve.map(x => x.percent + "% → " + num(x.fit)).join(" · "));
   put(
     "impact",
     num(s.removed) +
@@ -302,6 +336,13 @@ function simulate() {
   );
 }
 $("trim").oninput = simulate;
+$("fitTarget").onchange = simulate;
+$("protect").onchange = simulate;
+$("applyTrim").onclick = () => {
+  if ($("applyTrim").disabled) return;
+  $("trim").value = summary.advisor.minimum;
+  simulate();
+};
 for (const [id, [name, value]] of Object.entries(fields)) {
   const label = document.createElement("label"),
     input = document.createElement("input");
@@ -495,6 +536,8 @@ $("reset").onclick = () => {
   gpuProfile = null;
   put("gpuError", "");
   for (const [id, [, v]] of Object.entries(fields)) $(id).value = v;
+  $("protect").value = "0";
+  $("fitTarget").value = "95";
   $("trim").value = 20;
   $("profile").selectedIndex = 1;
   demo();

@@ -87,6 +87,22 @@ record(response, provider="my-api", task="Review", rates=[3, 0.3, 15])
 
 Import the resulting **usage.jsonl**. The helper appends only labels, request ID, model, usage counters and optional rates. If cached usage is unavailable and cache rates differ, omit rates. Keep private logs outside public repositories.
 
+## Selective trim
+
+Suppose two calls exceed capacity by 12 and 500 tokens. If only one more call must fit, removing 12 tokens from the first may be sufficient. Set the desired share, use the slider as a per-call ceiling and choose a minimum amount of uncached input to keep. The minimum applies only to the selective plan. A shorter input is left intact.
+
+The planner sorts feasible calls by token deficit and selects only enough to meet the target. Equal deficits use the current row order. When the target is unreachable, the planner maximizes the number that fit. It minimizes removed tokens for equally weighted calls and assumes token counts can be reduced exactly. No prompts are read or modified. The simulation does not evaluate answer quality.
+
+The card compares against trimming every call to the same protected limit. The JSON summary includes task totals and estimated price reduction for selected calls with known input rates. Avoid sharing sensitive task labels. The original uniform slider estimate stays separate.
+
+## Fit target advisor
+
+Open index.html, load the demo and select a share of calls in **Find a fit target**. The advisor finds the smallest whole percentage from 0 through 60 that meets your goal. **Apply to simulation** changes the slider without touching any logs. If the target is unreachable, inspect the counts that need greater reductions and the calls blocked by fixed tokens alone.
+
+At the current slider position, the memory estimate uses the smallest token capacity that covers the target, rounded up to whole MiB after adding the model, reserve and scratch space. The context warning is independent of memory. More VRAM alone cannot resolve an insufficient context window.
+
+The exported summary adds advisor and targetMemory. The curve lists thresholds where the count changes plus the endpoints. Pricing coverage counts calls with a known standard input rate, including a zero rate. Savings only include priced calls. A reduction is hypothetical and may affect quality.
+
 ## LocalLens assumptions
 
 Enter **free** GPU memory before loading the candidate model. Optionally run `python gpu.py` on an NVIDIA system with nvidia-smi and copy the free MiB for one card. The three profiles are hypothetical starting points. Replace weights, KV cache cost per token, context ceiling and scratch space with values for your model, quantization and runtime.
@@ -100,6 +116,6 @@ A request fits when input plus output stays within capacity. The default 512 MiB
 
 ## Contribute
 
-Run `node --test test.js` with Node 20+ to test the accounting engine. Useful first contributions include a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
+Run `node --test test.js test_rounds.js test_selective.js test_ui.js` with Node 20+ to test the accounting engine. Useful first contributions include a synthetic streaming fixture that counts final usage once, or a measured model profile with runtime version and reproducible settings. Use synthetic inputs only.
 
 [MIT license](LICENSE)
